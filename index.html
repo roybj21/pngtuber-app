@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>PNGtuber Recorder</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1c1429">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3effa;--card:#fff;--ink:#261b3a;--line:#cfc3e3;--hot:#ffb52e;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#1c1429;--card:#2b203d;--ink:#f4eefc;--line:#4b3b66;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#1c1429;--card:#2b203d;--ink:#f4eefc;--line:#4b3b66;color-scheme:dark}
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.4 "Bricolage Grotesque",system-ui,sans-serif}
+main{max-width:30rem;margin:auto;padding:16px;display:grid;gap:14px}
+h1{margin:0;font-size:1.7rem;font-weight:800}h2{margin:0;font-size:1rem}
+canvas,video{display:block;max-width:100%;max-height:55vh;margin:auto;border-radius:18px}
+button,select,.slot{font:inherit;color:var(--ink);background:var(--card);border:2px solid var(--line);border-radius:12px;padding:10px}
+button[aria-pressed=true],#rec{background:var(--hot);border-color:var(--hot);color:#261b3a}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
+input[type=text]{font:inherit;color:var(--ink);background:var(--card);border:2px solid var(--line);border-radius:12px;padding:10px;width:100%;min-width:0}
+.slots{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.slot{text-align:center}.slot img{display:block;height:64px;width:100%;object-fit:contain}.slot input{display:none}
+input[type=range]{width:100%;accent-color:var(--hot)}
+#meter{height:12px;background:var(--card);border-radius:6px;position:relative;overflow:hidden}
+#level{height:100%;width:0;background:var(--hot)}#mark{position:absolute;top:0;bottom:0;width:3px;background:var(--ink)}
+canvas.stage{position:fixed;inset:0;width:100%;height:100%;max-height:none;object-fit:contain;background:#000;border-radius:0;z-index:20}
+[hidden]{display:none!important}p{margin:0}
+</style></head><body><main>
+<h1>PNGtuber Recorder</h1>
+<canvas id="c" width="720" height="1280"></canvas>
+<p id="msg" role="status">Turn on your mic, then talk to test it.</p>
+<div class="row"><button id="mic">Turn on mic</button><button id="rec" disabled>Record</button></div>
+<div class="row" id="moods"></div>
+<div class="row"><button id="pause" disabled>Pause</button><button id="stage">Stage mode</button></div>
+<div id="result" hidden><video id="play" controls playsinline></video><div class="row" style="margin-top:8px"><button id="save">Save video</button></div></div>
+<div id="meter"><div id="level"></div><div id="mark"></div></div>
+<label>Talking threshold (slide right to ignore more noise)<input id="th" type="range" min="1" max="60" value="12"></label>
+<h2>Avatar</h2><select id="av" aria-label="Choose avatar"></select>
+<input type="text" id="avname" aria-label="Avatar name">
+<div class="row"><button id="avnew">New</button><button id="avdel">Delete</button><button id="avout">Export</button></div>
+<label class="slot">Import avatar file<input type="file" id="avin" accept=".json,application/json" hidden></label>
+<h2>Emotions</h2><div class="row"><input type="text" id="emoji" placeholder="Emoji" aria-label="Emoji" style="flex:0 0 4rem"><input type="text" id="ename" placeholder="Name" aria-label="Emotion name"></div>
+<div class="row"><button id="eadd">Add emotion</button><button id="edel">Remove selected</button></div>
+<p id="enote" role="status">A new emotion looks like Normal until you add its images.</p>
+<h2>Images for the selected emotion</h2><div class="slots" id="slots"></div>
+<button id="clear">Remove these images</button>
+<h2>Animation and voice</h2><div class="row"><select id="anim" aria-label="Animation for selected emotion"><option value="bounce">Bounce</option><option value="shake">Shake</option><option value="jump">Jump</option><option value="sway">Sway</option><option value="none">Still</option></select><select id="fx" aria-label="Voice effect"><option value="">Normal voice</option><option value="high">Higher</option><option value="low">Deeper</option><option value="robot">Robot</option><option value="echo">Echo</option></select></div>
+<h2>Background music</h2><label class="slot">Choose music<input type="file" id="musicfile" accept="audio/*" hidden></label>
+<div class="row"><button id="listen">Play / stop</button><button id="nomusic">Remove music</button></div>
+<label>Music volume<input id="vol" type="range" min="0" max="100" value="20"></label><audio id="song" loop></audio>
+<input type="text" id="title" placeholder="Title or caption shown on the video" aria-label="Title or caption">
+<h2>Scene</h2>
+<div class="row">
+<select id="bgsel" aria-label="Background"><option value="#3b2a5c">Plum</option><option value="#00ff00">Green screen</option><option value="#bfe3ff">Sky</option><option value="#000000">Black</option><option value="img">My picture</option></select>
+<select id="shape" aria-label="Frame shape"><option value="p">Portrait</option><option value="l">Landscape</option></select></div>
+<label class="slot">Choose background picture<input type="file" id="bgfile" accept="image/*" hidden></label>
+<div class="row"><button id="bounce" aria-pressed="true">Talking animation</button></div>
+<label>Character size<input id="size" type="range" min="40" max="130" value="90"></label>
+<h2>My recordings</h2><div id="recs"></div>
+<p>Bluetooth keyboard: keys 1–9 switch emotions, R starts or stops recording, P pauses. Tap the page once first.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id),c=$('c'),x=c.getContext('2d');
+let meta={avatars:[{id:'',name:'My avatar'}],cur:'',emotions:[['Normal','🙂','Normal'],['Happy','😄','Happy'],['Angry','😠','Angry']]},recs={};
+const key=(m,k)=>(meta.cur?meta.cur+'|':'')+m+k,keep=()=>store(s=>s.put(meta,'meta')),el=(t,txt,fn)=>{const n=document.createElement(t);n.textContent=txt;if(fn)n.onclick=fn;return n};
+const slots=[['q','Quiet'],['t','Talking'],['qb','Quiet, blinking'],['tb','Talking, blinking'],['l','Loud (optional)']];
+let mood='Normal',imgs={},bgImg=null,an,stream,recorder,chunks=[],file,talkUntil=0,blinkAt=2000,db,mouth=false,flipAt=0;
+/* images are kept in this browser */
+const open=new Promise(res=>{try{const r=indexedDB.open('png',1);r.onupgradeneeded=()=>r.result.createObjectStore('i');r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}});
+function store(fn){if(db)try{fn(db.transaction('i','readwrite').objectStore('i'))}catch(e){}}
+function load(key,blob){const i=new Image();i.blob=blob;i.onload=()=>{if(key==='bg')bgImg=i;else{imgs[key]=i;ui()}};i.onerror=()=>$('msg').textContent='That picture could not be opened. Try a PNG.';i.src=URL.createObjectURL(blob)}
+open.then(d=>{db=d;store(s=>{const r=s.openCursor();r.onsuccess=()=>{const k=r.result;if(k){if(k.key==='meta'){meta=k.value}else if(k.key==='music')setMusic(k.value);else if(k.key.startsWith('rec:'))recs[k.key.slice(4)]=k.value;else load(k.key,k.value);k.continue()}else{ui();list()}}})});
+function pick(key,f){if(!f)return;load(key,f);store(s=>s.put(f,key))}
+function ui(){
+ $('moods').replaceChildren(...meta.emotions.map(([id,e,n],x)=>{const b=el('button',e,()=>{mood=id;ui()});b.title=n;b.setAttribute('aria-label',n+', key '+(x+1));b.setAttribute('aria-pressed',id===mood);return b}));
+ $('av').replaceChildren(...meta.avatars.map(a=>new Option(a.name,a.id,false,a.id===meta.cur)));
+ $('avname').value=meta.avatars.find(a=>a.id===meta.cur).name;
+ $('anim').value=(meta.anim||{})[mood]||'bounce';
+ $('slots').replaceChildren(...slots.map(([k,n])=>{const l=document.createElement('label'),f=document.createElement('input'),id=key(mood,k);l.className='slot';f.type='file';f.accept='image/*';f.onchange=()=>pick(id,f.files[0]);if(imgs[id]){const i=new Image();i.src=imgs[id].src;i.alt='';l.append(i)}l.append(n,f);return l}));
+}
+const drop=m=>slots.forEach(([k])=>{const id=key(m,k);delete imgs[id];store(s=>s.delete(id))});
+$('clear').onclick=()=>{drop(mood);ui()};
+function addAvatar(name){meta.cur='a'+Date.now();meta.avatars.push({id:meta.cur,name});keep();ui()}
+$('av').onchange=e=>{meta.cur=e.target.value;keep();ui();e.target.blur()};
+$('avname').onchange=e=>{meta.avatars.find(a=>a.id===meta.cur).name=e.target.value||'Avatar';keep();ui()};
+$('avnew').onclick=()=>addAvatar('Avatar '+(meta.avatars.length+1));
+function sure(b,fn){if(b.dataset.arm){clearTimeout(+b.dataset.arm);delete b.dataset.arm;b.textContent=b.dataset.label;fn()}else{b.dataset.label=b.textContent;b.textContent='Tap again';b.dataset.arm=setTimeout(()=>{delete b.dataset.arm;b.textContent=b.dataset.label},3000)}}
+$('avdel').onclick=e=>sure(e.target,()=>{meta.emotions.forEach(([m])=>drop(m));if(meta.avatars.length>1){meta.avatars=meta.avatars.filter(a=>a.id!==meta.cur);meta.cur=meta.avatars[0].id}keep();ui()});
+$('eadd').onclick=()=>{const n=$('ename').value.trim()||'Emotion '+(meta.emotions.length+1),e=$('emoji').value.trim()||['😢','😮','😂','😍','😴','🤔'][meta.emotions.length%6];mood='e'+Date.now();meta.emotions.push([mood,e,n]);$('ename').value=$('emoji').value='';keep();ui();$('enote').textContent=e+' '+n+' added below the Record button. Now add its images.'};
+$('edel').onclick=e=>sure(e.target,()=>{if(mood==='Normal'){$('msg').textContent='Normal is the fallback and stays.';return}const all=meta.cur;meta.avatars.forEach(a=>{meta.cur=a.id;drop(mood)});meta.cur=all;meta.emotions=meta.emotions.filter(m=>m[0]!==mood);mood='Normal';keep();ui()});
+function save(f){const a=document.createElement('a');a.href=URL.createObjectURL(f.data);a.download=f.filename;document.body.append(a);a.click();a.remove();$('msg').textContent='Saved to your downloads.'}
+const url=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(b)});
+$('avout').onclick=async()=>{const name=$('avname').value,out={name,emotions:meta.emotions,images:{}};for(const [m] of meta.emotions)for(const [k] of slots){const i=imgs[key(m,k)];if(i)out.images[m+' '+k]=await url(i.blob)}save({filename:(name.replace(/[^\w-]+/g,'-')||'avatar')+'.json',data:new Blob([JSON.stringify(out)],{type:'application/json'})})};
+$('avin').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text()),list=Object.entries(d.images);d.emotions.forEach(m=>{if(!meta.emotions.some(o=>o[0]===m[0]))meta.emotions.push(m)});addAvatar(String(d.name));for(const [n,u] of list){const [m,k]=n.split(' '),[head,body]=u.split(','),blob=new Blob([Uint8Array.from(atob(body),c=>c.charCodeAt(0))],{type:head.slice(5).split(';')[0]}),id=key(m,k);load(id,blob);store(s=>s.put(blob,id))}$('msg').textContent='Avatar imported.'}catch(err){$('msg').textContent='That is not an avatar file from this app.'}e.target.value=''};
+function list(){$('recs').replaceChildren(...Object.keys(recs).sort().reverse().map(n=>{const r=el('div','');r.className='row';r.style.marginBottom='8px';r.append(el('button','▶ '+new Date(+n.match(/\d+/)[0]).toLocaleString(),()=>{file={filename:n,data:recs[n]};$('play').src=URL.createObjectURL(recs[n]);$('result').hidden=false;$('result').scrollIntoView()}),el('button','Delete',e=>sure(e.target,()=>{delete recs[n];store(s=>s.delete('rec:'+n));list()})));return r}))}
+onkeydown=e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||e.target.matches('input[type=text],select'))return;const m=meta.emotions[+e.key-1];if(m){mood=m[0];ui()}else if(e.key.toLowerCase()==='p'&&!$('pause').disabled)$('pause').click();else if(e.key.toLowerCase()==='r'&&!$('rec').disabled)$('rec').click()};
+$('bgfile').onchange=e=>{pick('bg',e.target.files[0]);$('bgsel').value='img'};
+$('bounce').onclick=e=>e.target.setAttribute('aria-pressed',e.target.getAttribute('aria-pressed')!=='true');
+$('shape').onchange=e=>{const p=e.target.value==='p';c.width=p?720:1280;c.height=p?1280:720};
+$('mic').onclick=async()=>{
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+  const a=audio();await a.resume();an=a.createAnalyser();an.fftSize=1024;micSrc=a.createMediaStreamSource(stream);micSrc.connect(an);voice();
+  $('mic').disabled=true;$('mic').textContent='Mic is on';$('rec').disabled=!window.MediaRecorder;
+  $('msg').textContent=window.MediaRecorder?'Talk and watch the bar pass the line.':'This browser cannot record video. Try Chrome.';
+ }catch(e){$('msg').textContent='Mic unavailable. Allow the mic for this site, then tap again.'}
+};
+function startRec(){
+ const type=['video/mp4;codecs=avc1,mp4a.40.2','video/webm;codecs=vp8,opus','video/webm','video/mp4'].find(t=>MediaRecorder.isTypeSupported(t));
+ const out=new MediaStream([...c.captureStream(30).getVideoTracks(),...dest.stream.getAudioTracks()]);
+ chunks=[];recorder=new MediaRecorder(out,type?{mimeType:type,videoBitsPerSecond:4e6}:{});
+ recorder.ondataavailable=e=>chunks.push(e.data);
+ recorder.onstop=()=>{$('song').pause();$('pause').disabled=true;$('pause').textContent='Pause';const t=recorder.mimeType||type||'video/webm';file={data:new Blob(chunks,{type:t}),filename:'pngtuber-'+Date.now()+(t.includes('mp4')?'.mp4':'.webm')};$('play').src=URL.createObjectURL(file.data);$('result').hidden=false;recs[file.filename]=file.data;store(s=>s.put(file.data,'rec:'+file.filename));list();$('rec').textContent='Record';$('shape').disabled=false;$('msg').textContent='Check your clip, then save it.'};
+ recorder.start(1000);playMusic();$('pause').disabled=false;$('rec').textContent='Stop';$('shape').disabled=true;$('result').hidden=true;$('msg').textContent='Recording. Keep this screen open.';
+};
+let ctx,dest,micSrc,fxNodes=[],count=0,num=0;
+function audio(){if(!ctx){ctx=new AudioContext();dest=ctx.createMediaStreamDestination();const m=ctx.createMediaElementSource($('song')),g=ctx.createGain();g.gain.value=$('vol').value/100;m.connect(g);g.connect(dest);g.connect(ctx.destination);$('vol').oninput=e=>g.gain.value=e.target.value/100}return ctx}
+function setMusic(b){$('song').src=URL.createObjectURL(b)}
+function playMusic(){if($('song').getAttribute('src')){audio().resume();$('song').play().catch(()=>$('msg').textContent='That music file could not play.')}}
+$('musicfile').onchange=e=>{const f=e.target.files[0];if(f){setMusic(f);store(s=>s.put(f,'music'));$('msg').textContent='Music added. It plays while you record.'}};
+$('listen').onclick=()=>$('song').paused?playMusic():$('song').pause();
+$('nomusic').onclick=()=>{$('song').pause();$('song').removeAttribute('src');store(s=>s.delete('music'))};
+function voice(){
+ if(!micSrc)return;const a=ctx,f=$('fx').value;micSrc.disconnect();micSrc.connect(an);fxNodes.forEach(n=>{n.disconnect();if(n.stop)n.stop()});fxNodes=[];
+ const add=n=>(fxNodes.push(n),n),out=add(a.createGain());out.connect(dest);
+ if(f==='high'||f==='low'){const r=f==='high'?1.4:.78,T=.1,len=Math.round(a.sampleRate*T),loop=fn=>{const b=a.createBuffer(1,len,a.sampleRate),d=b.getChannelData(0);for(let i=0;i<len;i++)d[i]=fn(i/len);const s=add(a.createBufferSource());s.buffer=b;s.loop=true;return s},t=a.currentTime+.05;
+  for(const off of[0,T/2]){const d=add(a.createDelay(1)),g=add(a.createGain()),m=loop(p=>(r>1?1-p:p)*Math.abs(1-r)*T),w=loop(p=>Math.sin(Math.PI*p)**2);d.delayTime.value=0;g.gain.value=0;m.connect(d.delayTime);w.connect(g.gain);micSrc.connect(d);d.connect(g);g.connect(out);m.start(t,off);w.start(t,off)}}
+ else if(f==='robot'){const g=add(a.createGain()),o=add(a.createOscillator());g.gain.value=0;o.frequency.value=60;o.connect(g.gain);o.start();micSrc.connect(g);g.connect(out)}
+ else{micSrc.connect(out);if(f==='echo'){const d=add(a.createDelay(1)),g=add(a.createGain());d.delayTime.value=.22;g.gain.value=.4;micSrc.connect(d);d.connect(g);g.connect(d);g.connect(out)}}
+}
+$('fx').onchange=e=>{voice();e.target.blur()};
+$('anim').onchange=e=>{(meta.anim||(meta.anim={}))[mood]=e.target.value;keep();e.target.blur()};
+function cancel(){clearInterval(count);count=num=0;$('rec').textContent='Record'}
+$('rec').onclick=()=>{
+ if(recorder&&recorder.state!=='inactive'){recorder.stop();return}
+ if(count){cancel();return}
+ num=3;$('rec').textContent='Cancel';$('result').hidden=true;count=setInterval(()=>{if(--num<1){cancel();startRec()}},1000);
+};
+$('pause').onclick=()=>{if(recorder.state==='recording'){recorder.pause();$('song').pause();$('pause').textContent='Resume';$('msg').textContent='Paused.'}else{recorder.resume();playMusic();$('pause').textContent='Pause';$('msg').textContent='Recording.'}};
+$('stage').onclick=()=>{c.classList.add('stage');$('msg').textContent='Tap the picture to leave stage mode.'};
+c.onclick=()=>c.classList.remove('stage');
+$('save').onclick=()=>save(file);
+function cover(i){const s=Math.max(c.width/i.width,c.height/i.height);x.drawImage(i,(c.width-i.width*s)/2,(c.height-i.height*s)/2,i.width*s,i.height*s)}
+function blob(talk,blink,v){ /* placeholder character */
+ const e=(px,py,rx,ry,f)=>{x.fillStyle=f;x.beginPath();x.ellipse(px,py,rx,ry,0,0,7);x.fill()};
+ e(0,0,200,210,'#ffb52e');for(const s of[-70,70])e(s,-40,24,blink?5:34,'#261b3a');
+ e(0,70,talk?55:45,talk?(v>+$('th').value+25?85:55):8,'#261b3a');
+ if(mood==='Happy')for(const s of[-130,130])e(s,30,30,18,'#ff7a70');
+ if(mood==='Angry'){x.strokeStyle='#261b3a';x.lineWidth=16;x.beginPath();x.moveTo(-120,-110);x.lineTo(-35,-80);x.moveTo(120,-110);x.lineTo(35,-80);x.stroke()}
+}
+function draw(now){
+ let v=0;if(an){const d=new Float32Array(an.fftSize);an.getFloatTimeDomainData(d);v=Math.min(100,Math.sqrt(d.reduce((s,n)=>s+n*n,0)/d.length)*400)}
+ const th=+$('th').value;$('level').style.width=v+'%';$('mark').style.left=th+'%';
+ if(v>th)talkUntil=now+150;const talk=now<talkUntil;
+ if(now>blinkAt+140)blinkAt=now+2000+Math.random()*3000;const blink=now>blinkAt;
+ /* flap the mouth while the voice stays above the threshold */
+ if(!talk){mouth=false;flipAt=0}else if(now>flipAt){mouth=!mouth;flipAt=now+(mouth?90+Math.random()*90:60+Math.random()*60)}
+ const bg=$('bgsel').value;x.fillStyle=bg==='img'?'#3b2a5c':bg;x.fillRect(0,0,c.width,c.height);if(bg==='img'&&bgImg)cover(bgImg);
+ const g=(m,k)=>imgs[key(m,k)],set=g(mood,'q')||g(mood,'t')?mood:'Normal',base=mouth?'t':'q';
+ const img=(mouth&&v>th+25&&g(set,'l'))||(blink&&g(set,base+'b'))||g(set,base)||g(set,'q')||g(set,'t');
+ const move=talk&&$('bounce').getAttribute('aria-pressed')==='true'?(meta.anim||{})[mood]||'bounce':'',up=move==='bounce'?Math.abs(Math.sin(now/90))*25:move==='jump'?Math.abs(Math.sin(now/170))*80:0,dx=move==='shake'?Math.sin(now/25)*14:move==='sway'?Math.sin(now/300)*30:0,k=$('size').value/100;
+ x.save();x.translate(dx,0);
+ if(img){const s=Math.min(c.width/img.width,c.height/img.height)*k;x.drawImage(img,(c.width-img.width*s)/2,c.height-img.height*s-up,img.width*s,img.height*s)}
+ else{x.translate(c.width/2,c.height/2-up);x.scale(k*1.3,k*1.3);blob(mouth,blink,v)}
+ x.restore();
+ x.textAlign='center';x.lineJoin='round';x.strokeStyle='#000';x.fillStyle='#fff';
+ const words=(s,y,px)=>{x.font='800 '+px+'px "Bricolage Grotesque",sans-serif';x.lineWidth=px/6;x.strokeText(s,c.width/2,y,c.width-40);x.fillText(s,c.width/2,y,c.width-40)};
+ if($('title').value)words($('title').value,90,56);if(num)words(num,c.height/2,240);
+ requestAnimationFrame(draw);
+}
+ui();requestAnimationFrame(draw);
+</script><script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')</script>
+</body></html>
